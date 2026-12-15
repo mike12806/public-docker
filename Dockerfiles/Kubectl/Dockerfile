@@ -1,4 +1,4 @@
-FROM docker.io/alpine/kubectl:1.37.3
+FROM docker.io/alpine/kubectl:1.37.4
 
 # Install Redis
 RUN apk add --no-cache bash redis

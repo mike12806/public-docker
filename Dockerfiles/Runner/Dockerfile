@@ -228,7 +228,7 @@ USER runner
 # renovate: datasource=pypi depName=ansible
 ARG ANSIBLE_VERSION=15.1.0
 # renovate: datasource=pypi depName=linode-cli
-ARG LINODE_CLI_VERSION=5.71.0
+ARG LINODE_CLI_VERSION=5.72.0
 RUN pipx install --include-deps "ansible==${ANSIBLE_VERSION}" && \
     pipx install "linode-cli==${LINODE_CLI_VERSION}" && \
     ~/.local/bin/ansible-playbook --version && \

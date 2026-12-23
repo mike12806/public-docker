@@ -69,7 +69,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The very first push uploaded every layer, then GHCR denied the manifest.
       - name: Push
         run: |
-          docker push "${{ steps.tag.outputs.ref }}"
+          for attempt in 1 2 3; do
+            if docker push "${{ steps.tag.outputs.ref }}"; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 20
+          done
           echo "Published \`${{ steps.tag.outputs.ref }}\`" >> "$GITHUB_STEP_SUMMARY"

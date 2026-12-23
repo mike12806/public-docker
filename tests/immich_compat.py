@@ -304,12 +304,14 @@ def baseline():
         request = urllib.request.Request(f"https://ghcr.io/v2/{OUR_REPO}/tags/list?n=1000",
                                          headers={"Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(request, timeout=30) as r:
-            tags = json.load(r)["tags"]
+            tags = json.load(r)["tags"] or []
     except urllib.error.HTTPError as error:
         # GHCR's answers for a package that doesn't exist yet.
         if error.code not in (401, 403, 404):
             raise
-        print(f"Nothing published yet ({error.code} from ghcr.io), starting from {FIRST_BASELINE}")
+        tags = []
+    if not tags:  # Also what a first push that failed halfway leaves behind.
+        print(f"Nothing published yet, starting from {FIRST_BASELINE}")
         return FIRST_BASELINE
     stamped = [t for t in tags if re.fullmatch(r"\d+\.\d+-\d+\.\d+\.\d+-\d{12}", t)]
     if not stamped:

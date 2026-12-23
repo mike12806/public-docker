@@ -42,6 +42,10 @@ class RenovateImmichDbGate(unittest.TestCase):
         found = {m["depName"] for s in manager["matchStrings"]
                  for m in re.finditer(s.replace("(?<", "(?P<"), text)}
         self.assertEqual(found, {"ghcr.io/immich-app/immich-server", "valkey/valkey"})
+        # The shared preset's config:recommended ignores **/tests/** unless
+        # this repository sets its own ignorePaths.
+        self.assertIn("ignorePaths", self.config)
+        self.assertFalse([p for p in self.config["ignorePaths"] if "test" in p])
 
     def test_base_is_postgresql_16_on_bookworm(self):
         self.assertRegex((ROOT / DOCKERFILE).read_text(),

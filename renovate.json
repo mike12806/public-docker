@@ -6,6 +6,9 @@
   "automerge": true,
   "ignoreTests": true,
   "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "ignorePaths": [
+    "**/node_modules/**"
+  ],
   "enabledManagers": [
     "dockerfile",
     "github-actions",

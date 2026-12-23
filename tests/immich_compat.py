@@ -25,6 +25,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -48,7 +49,10 @@ OUR_REPO = "mike12806/public-docker/cloudnative-vectorchord"
 FIRST_BASELINE = "ghcr.io/tensorchord/cloudnative-vectorchord:16.15-1.1.1"
 
 PHOTOS = 24
+# The live server's search model. Immich empties smart_search and resizes its
+# vectors at startup when they don't fit the model, and its default is another.
 DIMENSIONS = 512
+IMMICH_CONFIG = {"machineLearning": {"clip": {"modelName": "ViT-B-32__openai"}}}
 TOP = 5
 
 RUN = f"immich-compat-{uuid.uuid4().hex[:8]}"
@@ -136,9 +140,10 @@ def stop(container):
 # --- Immich -------------------------------------------------------------------
 
 class Immich:
-    def __init__(self):
+    def __init__(self, config):
         docker("run", "-d", "--name", IMMICH, "--network", RUN, "-p", "127.0.0.1::2283",
-               "-v", f"{PHOTO_VOLUME}:/data",
+               "-v", f"{PHOTO_VOLUME}:/data", "-v", f"{config}:/immich.json:ro",
+               "-e", "IMMICH_CONFIG_FILE=/immich.json",
                "-e", "DB_URL=postgres://postgres:unused@database:5432/immich",
                "-e", "REDIS_HOSTNAME=redis",
                IMMICH_IMAGE)
@@ -326,7 +331,7 @@ def versions():
     return postgres, dict((r.split("|")[0], r.split("|")[1:]) for r in rows.splitlines())
 
 
-def main(image):
+def main(image, config):
     postgres, vchord = pinned_versions()
     old = baseline()
     with ThreadPoolExecutor() as pool:
@@ -338,11 +343,11 @@ def main(image):
     start_postgres(old)
     psql("CREATE DATABASE immich;", database="postgres")
     psql("".join(f"CREATE EXTENSION IF NOT EXISTS {name} CASCADE;" for name in EXTENSIONS))
-    immich = Immich()
+    immich = Immich(config)
     versions()
     immich.login(sign_up=True)
     assets = [immich.upload(i) for i in range(PHOTOS)]
-    # Its background jobs for a new photo replace the photo's faces.
+    # So that nothing changes the rows while they are being compared.
     wait_for("Immich's job queue", IMMICH, immich.idle, 120)
     add_vectors(assets)
     # Immich built the indexes on empty tables, and VectorChord ranks rows added
@@ -366,7 +371,7 @@ def main(image):
     running_version, extensions = versions()
     check(running_version == postgres, f"PostgreSQL is {postgres}, as in the Dockerfile")
     check(extensions["vchord"][0] == vchord, f"the image has VectorChord {vchord}, as in the Dockerfile")
-    immich = Immich()
+    immich = Immich(config)
     check(versions()[1]["vchord"][1] == vchord, f"the database uses VectorChord {vchord}")
     immich.login()
     check_contents(before)
@@ -384,8 +389,12 @@ def main(image):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
+    workdir = tempfile.TemporaryDirectory()
+    config_file = Path(workdir.name) / "immich.json"
+    config_file.write_text(json.dumps(IMMICH_CONFIG))
+    Path(workdir.name).chmod(0o755)
     try:
-        main(sys.argv[1])
+        main(sys.argv[1], config_file)
     except Failure as failure:
         for container in (DB, IMMICH):
             print(f"\n--- last log lines of {container}\n" + "\n".join(logs(container).splitlines()[-60:]))

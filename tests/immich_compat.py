@@ -337,6 +337,11 @@ def main(image):
     psql("REINDEX INDEX clip_index; REINDEX INDEX face_index;")
     check_search(immich, assets)
     before = fingerprint()
+    # Immich's first start imports its place names in the background, and only
+    # adds that table's indexes at the end. Stopped halfway, the next start
+    # rightly reports them missing.
+    wait_for("Immich's place name import", IMMICH, lambda: psql(
+        "SELECT 1 FROM system_metadata WHERE key = 'reverse-geocoding-state';") == "1", 180)
     stop(IMMICH)
     check(stop(DB) == "0", "PostgreSQL shut down cleanly")
 

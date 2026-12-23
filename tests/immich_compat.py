@@ -192,6 +192,10 @@ class Immich:
             raise Failure(f"upload of photo {number}: {result}")
         return result["id"]
 
+    def idle(self):
+        return not any(queue["statistics"][state] for queue in self.call("GET", "/queues")
+                       for state in ("active", "waiting", "delayed"))
+
     def similar(self, asset):
         found = self.call("POST", "/search/smart", {"queryAssetId": asset, "size": TOP})
         return [item["id"] for item in found["assets"]["items"]]
@@ -282,8 +286,7 @@ def check_contents(before):
     changed = [row for row in sorted(before.keys() | after.keys()) if before.get(row) != after.get(row)]
     for row in changed[:3]:
         print(f"  {row}\n    before: {str(before.get(row))[:150]}\n    after:  {str(after.get(row))[:150]}")
-    check(len(before) == 3 * PHOTOS and not changed,
-          f"photos, search vectors and face vectors: {len(before)} before, {len(changed)} changed")
+    check(not changed, f"of {len(before)} photos and vectors, {len(changed)} changed")
 
 
 # --- Images -------------------------------------------------------------------
@@ -339,6 +342,8 @@ def main(image):
     versions()
     immich.login(sign_up=True)
     assets = [immich.upload(i) for i in range(PHOTOS)]
+    # Its background jobs for a new photo replace the photo's faces.
+    wait_for("Immich's job queue", IMMICH, immich.idle, 120)
     add_vectors(assets)
     # Immich built the indexes on empty tables, and VectorChord ranks rows added
     # to such a clip_index badly until it is rebuilt. A database in use has one
@@ -352,6 +357,8 @@ def main(image):
         "SELECT 1 FROM system_metadata WHERE key = 'reverse-geocoding-state';") == "1", 180)
     stop(IMMICH)
     before = contents()
+    counts = {kind: sum(row.startswith(kind) for row in before) for kind in ("photo", "search vector", "face vector")}
+    check(set(counts.values()) == {PHOTOS}, f"rows to carry over: {counts}")
     check(stop(DB) == "0", "PostgreSQL shut down cleanly")
 
     step(f"The same data on {image}")

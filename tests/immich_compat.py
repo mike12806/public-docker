@@ -249,8 +249,11 @@ def check_search(immich, assets):
     # down the list, never for the photo itself.
     for table, key in (("smart_search", "assetId"), ("face_search", "faceId")):
         exact, found = nearest(table, key, index=False), nearest(table, key, index=True)
-        check(len(found) == PHOTOS and all(ids[0] == row for row, ids in found.items()),
-              f"{table}: all {PHOTOS} vectors find themselves first")
+        wrong = [row for row in exact if found.get(row, [None])[0] != row]
+        for row in wrong[:3]:
+            print(f"  {table} {row}\n    exact: {exact[row]}\n    index: {found.get(row)}")
+        check(len(exact) == PHOTOS and not wrong,
+              f"{table}: vectors that find themselves first: {len(exact) - len(wrong)} of {PHOTOS}")
         hits = sum(len(set(found[row]) & set(exact[row])) for row in exact) / (PHOTOS * TOP)
         check(hits >= 0.95, f"{table}: the index finds {hits:.0%} of the true nearest neighbours")
         if table == "smart_search":

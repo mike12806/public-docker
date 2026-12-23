@@ -4,7 +4,7 @@ A collection of custom Docker images published to GitHub Container Registry (GHC
 
 ## 📦 Available Images
 
-All images are published to `ghcr.io/mike12806/public-docker/[image-name]` and are available in the following variants:
+All images are published to `ghcr.io/mike12806/public-docker/[image-name]` and are available in the following variants (CloudNativePG with VectorChord has its own tags):
 - `latest` - Latest build from the main branch
 - `v*.*.*` - Semantic versioned releases
 - `<git-sha>` - Specific commit builds
@@ -216,6 +216,33 @@ services:
   server:
     image: ghcr.io/mike12806/public-docker/gitea:latest
 ```
+
+---
+
+### 🐘 CloudNativePG with VectorChord
+
+**Image:** `ghcr.io/mike12806/public-docker/cloudnative-vectorchord`
+
+PostgreSQL 16 for [CloudNativePG](https://cloudnative-pg.io/) with [VectorChord](https://github.com/supervc-stack/VectorChord) and pgvector, for the [Immich](https://immich.app/) database. It replaces `ghcr.io/tensorchord/cloudnative-vectorchord`, which stopped getting PostgreSQL security updates.
+
+**Base Image:** `ghcr.io/cloudnative-pg/postgresql` (`standard-bookworm`, amd64)
+
+**Tags:** unlike the other images, only `<PostgreSQL>-<VectorChord>-<UTC build time>`, such as `16.16-1.1.1-202612230500`. A tag never changes, and there is no `latest`: a new tag appears only when this image changes, because moving a database to one means a switchover.
+
+**How it is updated:** Renovate raises the PostgreSQL minor, VectorChord and the Immich version used in the test, never the PostgreSQL major. Each update merges by itself once `tests/immich_compat.py` passes. The test runs Immich on the newest published image, moves its data to the new one, and checks that Immich starts, nothing is lost and vector search still works. Run the *Publish cloudnative-vectorchord* workflow by hand to pick up Debian updates between PostgreSQL releases.
+
+**Usage Example:**
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+spec:
+  imageName: ghcr.io/mike12806/public-docker/cloudnative-vectorchord:<tag>
+  postgresql:
+    shared_preload_libraries:
+      - vchord
+```
+
+Immich updates the VectorChord extension itself at its next start, and won't start if the image later goes back to an older VectorChord. Take a backup before moving to a new VectorChord version.
 
 ---
 

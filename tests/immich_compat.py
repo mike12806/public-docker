@@ -230,18 +230,22 @@ def add_vectors(assets):
 
 def nearest(table, key, index):
     """{row: its nearest rows, itself first}, through the vector index or by comparing every row."""
-    order = 'q.embedding <=> t.embedding'
     # Immich sets probes on its own connections. 1 goes with the single list
     # it gives an index over this few rows.
     settings = f"SET {'enable_seqscan' if index else 'enable_indexscan'} = off; SET vchordrq.probes = 1;"
-    query = f"""SELECT q."{key}" || ' ' || string_agg(n.id::text, ',' ORDER BY n.d) FROM {table} q
-      CROSS JOIN LATERAL (SELECT t."{key}" AS id, {order} AS d FROM {table} t ORDER BY {order} LIMIT {TOP}) n
-      GROUP BY q."{key}";"""
+    # One query per vector, as Immich does. A single query that joins every
+    # row to its neighbours (LATERAL) got the first row's neighbours for all of
+    # them from VectorChord 1.1.1's index.
+    queries = []
+    for line in psql(f'SELECT "{key}", embedding FROM {table};').splitlines():
+        row, vector = line.split("|")
+        distance = f"embedding <=> '{vector}'::halfvec({DIMENSIONS})"
+        queries.append(f"""SELECT '{row} ' || string_agg(id::text, ',' ORDER BY d) FROM
+          (SELECT "{key}" AS id, {distance} AS d FROM {table} ORDER BY {distance} LIMIT {TOP}) n;""")
     if index:
-        plan = psql(f"{settings} EXPLAIN {query}")
         name = {"smart_search": "clip_index", "face_search": "face_index"}[table]
-        check(f"using {name}" in plan, f"{table} queries use {name}")
-    return {line.split()[0]: line.split()[1].split(",") for line in psql(f"{settings} {query}").splitlines()}
+        check(f"using {name}" in psql(f"{settings} EXPLAIN {queries[0]}"), f"{table} queries use {name}")
+    return {line.split()[0]: line.split()[1].split(",") for line in psql(settings + "".join(queries)).splitlines()}
 
 
 def check_search(immich, assets):

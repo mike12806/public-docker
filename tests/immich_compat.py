@@ -228,14 +228,12 @@ def add_vectors(assets):
     """)
 
 
-def nearest(table, key, index):
+def nearest(table, key, index, extra=""):
     """{row: its nearest rows, itself first}, through the vector index or by comparing every row."""
     # Immich sets probes on its own connections. 1 goes with the single list
     # it gives an index over this few rows.
-    settings = f"SET {'enable_seqscan' if index else 'enable_indexscan'} = off; SET vchordrq.probes = 1;"
-    # One query per vector, as Immich does. A single query that joins every
-    # row to its neighbours (LATERAL) got the first row's neighbours for all of
-    # them from VectorChord 1.1.1's index.
+    settings = f"SET {'enable_seqscan' if index else 'enable_indexscan'} = off; SET vchordrq.probes = 1;{extra}"
+    # One query per vector, as Immich does.
     queries = []
     for line in psql(f'SELECT "{key}", embedding FROM {table};').splitlines():
         row, vector = line.split("|")
@@ -328,6 +326,18 @@ def main(image):
     immich.login(sign_up=True)
     assets = [immich.upload(i) for i in range(PHOTOS)]
     add_vectors(assets)
+    # TEMPORARY diagnosis, removed before review.
+    def score(label, extra=""):
+        for table, key in (("smart_search", "assetId"), ("face_search", "faceId")):
+            exact, found = nearest(table, key, index=False), nearest(table, key, index=True, extra=extra)
+            print(f"  DIAG {label} {table}: self first {sum(found[r][0] == r for r in exact)}, "
+                  f"recall {sum(len(set(found[r]) & set(exact[r])) for r in exact) / (PHOTOS * TOP):.0%}")
+    score("as inserted")
+    score("epsilon 4", "SET vchordrq.epsilon = 4;")
+    print("  DIAG cpu " + docker("exec", DB, "bash", "-c", "grep -m1 'model name' /proc/cpuinfo; grep -om1 avx512_fp16 /proc/cpuinfo | head -1"))
+    print("  DIAG " + psql("SELECT indexdef FROM pg_indexes WHERE indexname='clip_index'").replace("\n", " "))
+    psql("REINDEX INDEX clip_index; REINDEX INDEX face_index;")
+    score("after REINDEX")
     check_search(immich, assets)
     before = fingerprint()
     stop(IMMICH)

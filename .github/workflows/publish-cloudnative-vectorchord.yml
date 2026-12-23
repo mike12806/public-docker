@@ -1,0 +1,75 @@
+name: Publish cloudnative-vectorchord
+
+# Apart from the other images (publish-runner-image.yml), which are all rebuilt
+# and re-tagged with one repository version whenever any of them changes. This
+# one runs the Immich database, where a new tag means a database switchover, so
+# it gets a tag only when it changes itself. CloudNativePG also reads the
+# PostgreSQL version from the start of the tag: v0.15.66 would not work.
+#
+# Run it by hand to pick up Debian package updates between PostgreSQL releases.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfiles/cloudnative-vectorchord/**'
+
+concurrency:
+  group: ${{ github.workflow }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    # Only main: a hand-started run on another branch must not publish a tag
+    # that sorts as the newest.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CONTEXT: Dockerfiles/cloudnative-vectorchord
+      IMAGE: ghcr.io/${{ github.repository_owner }}/public-docker/cloudnative-vectorchord
+    steps:
+      - uses: actions/checkout@v7
+
+      # <PostgreSQL>-<VectorChord>-<UTC build time>. The time makes every tag
+      # final and tells Renovate (gh_hdc) which one is newest.
+      - name: Work out the tag
+        id: tag
+        run: |
+          postgres=$(sed -nE 's#^FROM ghcr\.io/cloudnative-pg/postgresql:([0-9]+\.[0-9]+)-.*#\1#p' "$CONTEXT/Dockerfile")
+          vchord=$(sed -nE 's#^ARG VCHORD_VERSION=([0-9]+\.[0-9]+\.[0-9]+)$#\1#p' "$CONTEXT/Dockerfile")
+          if [ -z "$postgres" ] || [ -z "$vchord" ]; then
+            echo "::error::Could not read the versions from $CONTEXT/Dockerfile"
+            exit 1
+          fi
+          echo "ref=$IMAGE:$postgres-$vchord-$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.CONTEXT }}
+          pull: true
+          push: false
+          load: true
+          tags: ${{ steps.tag.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      # Again, although the PR ran it: the base image may have been rebuilt.
+      - name: Immich compatibility test
+        run: tests/immich_compat.py "${{ steps.tag.outputs.ref }}"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        run: |
+          docker push "${{ steps.tag.outputs.ref }}"
+          echo "Published \`${{ steps.tag.outputs.ref }}\`" >> "$GITHUB_STEP_SUMMARY"

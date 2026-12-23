@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths:
       - 'Dockerfiles/**'
+      # Published by publish-cloudnative-vectorchord.yml, with its own tags.
+      - '!Dockerfiles/cloudnative-vectorchord/**'
 
 env:
   REGISTRY: ghcr.io
@@ -57,7 +59,7 @@ jobs:
       - name: Discover Dockerfiles
         id: discover
         run: |
-          files=$(find Dockerfiles -mindepth 2 -maxdepth 2 -name Dockerfile)
+          files=$(find Dockerfiles -mindepth 2 -maxdepth 2 -name Dockerfile -not -path 'Dockerfiles/cloudnative-vectorchord/*')
           matrix=$(echo "$files" | jq -R -s -c 'split("\n")[:-1] | {dockerfile: .}')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 

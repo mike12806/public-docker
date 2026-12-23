@@ -20,6 +20,16 @@
       "automerge": true,
       "ignoreTests": false,
       "platformAutomerge": false
+    },
+    {
+      "description": "The Immich database image (cloudnative-vectorchord) and the Immich version it is tested with: every update automerges, but only once all the PR's checks pass, because tests/immich_compat.py is the stage gate. A merge only publishes an image; gh_hdc moves the live database to it in a PR that is never automerged. This turns automerge back on for the PostgreSQL base image, which the shared preset turns off. The preset's rule against PostgreSQL majors still applies. platformAutomerge off for the same reason as for ansible.",
+      "matchFileNames": [
+        "Dockerfiles/cloudnative-vectorchord/Dockerfile",
+        "tests/immich_compat.py"
+      ],
+      "automerge": true,
+      "ignoreTests": false,
+      "platformAutomerge": false
     }
   ],
   "customManagers": [
@@ -32,6 +42,16 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+ARG [A-Z0-9_]+=(?<currentValue>\\S+)",
         "# renovate: datasource=(?<datasource>git-refs) depName=(?<depName>\\S+) currentValue=(?<currentValue>\\S+)\\s+ARG [A-Z0-9_]+=(?<currentDigest>[0-9a-f]{40})"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Versions the Immich compatibility test runs with: a `# renovate:` comment directly above a Python constant",
+      "managerFilePatterns": [
+        "/^tests/immich_compat\\.py$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Z0-9_]+ = \"(?<currentValue>[^\"]+)\""
       ]
     }
   ]

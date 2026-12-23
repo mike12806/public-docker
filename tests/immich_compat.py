@@ -269,12 +269,21 @@ def check_search(immich, assets):
     check(hits >= 0.95, f"Immich's similar-photo search returns {hits:.0%} of the true nearest photos")
 
 
-def fingerprint():
-    return psql("""
-      SELECT 'photos', count(*), md5(string_agg(id::text || encode(checksum, 'hex'), ',' ORDER BY id)) FROM asset
-      UNION ALL SELECT 'search', count(*), md5(string_agg("assetId"::text || embedding::text, ',' ORDER BY "assetId")) FROM smart_search
-      UNION ALL SELECT 'faces', count(*), md5(string_agg("faceId"::text || embedding::text, ',' ORDER BY "faceId")) FROM face_search
-      ORDER BY 1;""")
+def contents():
+    """Every photo and vector, as {row: value}."""
+    return dict(line.split("|", 1) for line in psql("""
+      SELECT 'photo ' || id, encode(checksum, 'hex') FROM asset
+      UNION ALL SELECT 'search vector ' || "assetId", embedding::text FROM smart_search
+      UNION ALL SELECT 'face vector ' || "faceId", embedding::text FROM face_search;""").splitlines())
+
+
+def check_contents(before):
+    after = contents()
+    changed = [row for row in sorted(before.keys() | after.keys()) if before.get(row) != after.get(row)]
+    for row in changed[:3]:
+        print(f"  {row}\n    before: {str(before.get(row))[:150]}\n    after:  {str(after.get(row))[:150]}")
+    check(len(before) == 3 * PHOTOS and not changed,
+          f"photos, search vectors and face vectors: {len(before)} before, {len(changed)} changed")
 
 
 # --- Images -------------------------------------------------------------------
@@ -336,13 +345,13 @@ def main(image):
     # built from its data.
     psql("REINDEX INDEX clip_index; REINDEX INDEX face_index;")
     check_search(immich, assets)
-    before = fingerprint()
     # Immich's first start imports its place names in the background, and only
     # adds that table's indexes at the end. Stopped halfway, the next start
     # rightly reports them missing.
     wait_for("Immich's place name import", IMMICH, lambda: psql(
         "SELECT 1 FROM system_metadata WHERE key = 'reverse-geocoding-state';") == "1", 180)
     stop(IMMICH)
+    before = contents()
     check(stop(DB) == "0", "PostgreSQL shut down cleanly")
 
     step(f"The same data on {image}")
@@ -353,7 +362,7 @@ def main(image):
     immich = Immich()
     check(versions()[1]["vchord"][1] == vchord, f"the database uses VectorChord {vchord}")
     immich.login()
-    check(fingerprint() == before, "photos, search vectors and faces are unchanged")
+    check_contents(before)
     check_search(immich, assets)
     immich.upload(PHOTOS)
     count = immich.call("GET", "/assets/statistics")["total"]

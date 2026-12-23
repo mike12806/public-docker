@@ -145,7 +145,12 @@ class Immich:
         self.url = "http://" + docker("port", IMMICH, "2283/tcp").splitlines()[0] + "/api"
         self.token = None
         wait_for("Immich", IMMICH, self.up, 240)
-        check("No schema drift detected" in logs(IMMICH), "Immich started and found no schema drift")
+        output = logs(IMMICH)
+        if "No schema drift detected" not in output:
+            lines = output.splitlines()
+            print("\n".join(line for i, line in enumerate(lines)
+                            if any(re.search("drift|WARN|ERROR", near) for near in lines[max(0, i - 3):i + 1])))
+        check("No schema drift detected" in output, "Immich started and found no schema drift")
 
     def up(self):
         try:
@@ -228,11 +233,11 @@ def add_vectors(assets):
     """)
 
 
-def nearest(table, key, index, extra=""):
+def nearest(table, key, index):
     """{row: its nearest rows, itself first}, through the vector index or by comparing every row."""
     # Immich sets probes on its own connections. 1 goes with the single list
     # it gives an index over this few rows.
-    settings = f"SET {'enable_seqscan' if index else 'enable_indexscan'} = off; SET vchordrq.probes = 1;{extra}"
+    settings = f"SET {'enable_seqscan' if index else 'enable_indexscan'} = off; SET vchordrq.probes = 1;"
     # One query per vector, as Immich does.
     queries = []
     for line in psql(f'SELECT "{key}", embedding FROM {table};').splitlines():
@@ -326,18 +331,10 @@ def main(image):
     immich.login(sign_up=True)
     assets = [immich.upload(i) for i in range(PHOTOS)]
     add_vectors(assets)
-    # TEMPORARY diagnosis, removed before review.
-    def score(label, extra=""):
-        for table, key in (("smart_search", "assetId"), ("face_search", "faceId")):
-            exact, found = nearest(table, key, index=False), nearest(table, key, index=True, extra=extra)
-            print(f"  DIAG {label} {table}: self first {sum(found[r][0] == r for r in exact)}, "
-                  f"recall {sum(len(set(found[r]) & set(exact[r])) for r in exact) / (PHOTOS * TOP):.0%}")
-    score("as inserted")
-    score("epsilon 4", "SET vchordrq.epsilon = 4;")
-    print("  DIAG cpu " + docker("exec", DB, "bash", "-c", "grep -m1 'model name' /proc/cpuinfo; grep -om1 avx512_fp16 /proc/cpuinfo | head -1"))
-    print("  DIAG " + psql("SELECT indexdef FROM pg_indexes WHERE indexname='clip_index'").replace("\n", " "))
+    # Immich built the indexes on empty tables, and VectorChord ranks rows added
+    # to such a clip_index badly until it is rebuilt. A database in use has one
+    # built from its data.
     psql("REINDEX INDEX clip_index; REINDEX INDEX face_index;")
-    score("after REINDEX")
     check_search(immich, assets)
     before = fingerprint()
     stop(IMMICH)

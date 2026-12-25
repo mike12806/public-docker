@@ -245,7 +245,7 @@ FROM base AS npx
 COPY --from=node /out/ /
 USER runner
 # renovate: datasource=npm depName=renovate
-ARG RENOVATE_VERSION=45.48.2
+ARG RENOVATE_VERSION=45.48.3
 # renovate: datasource=npm depName=wrangler
 ARG WRANGLER_VERSION=4.176.2
 RUN set -eux; \

@@ -247,7 +247,7 @@ USER runner
 # renovate: datasource=npm depName=renovate
 ARG RENOVATE_VERSION=45.48.5
 # renovate: datasource=npm depName=wrangler
-ARG WRANGLER_VERSION=4.176.2
+ARG WRANGLER_VERSION=4.177.0
 RUN set -eux; \
     npx --yes -p "renovate@${RENOVATE_VERSION}" -c 'renovate --version'; \
     npx --yes "wrangler@${WRANGLER_VERSION}" --version; \
